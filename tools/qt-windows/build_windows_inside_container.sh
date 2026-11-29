@@ -94,7 +94,7 @@ echo "Windows build parallelism: $WINDOWS_BUILD_JOBS job(s) (host reports $HOST_
 qt-cmake . \
   -G Ninja \
   -B build-windows \
-  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_PREFIX_PATH="$WINDOWS_DEPS_PREFIX" \
   -DAOWIS_NETWORK_WIREGUARD_ARCHIVE:FILEPATH="$ENGINE_ARCHIVE" \
   -DPython3_EXECUTABLE:FILEPATH="$WINDOWS_PYTHON" \
@@ -160,7 +160,23 @@ fi
 
 echo "Found GUI executable: $EXE"
 
+# Preserve the exact unstripped PE for offline MinGW DWARF symbolication.
+# The outer build script archives it outside build-windows before the next build.
+if ! x86_64-w64-mingw32-objdump -h "$EXE" | awk '$2 == ".debug_info" { found=1 } END { exit !found }'; then
+    echo "ERROR: GUI executable has no DWARF .debug_info section." >&2
+    exit 1
+fi
+BUILD_ID="$(sha256sum "$EXE" | cut -d ' ' -f 1)"
+printf 'AOWIS build ID (unstripped EXE SHA-256): %s\nConfiguration: RelWithDebInfo\nArchitecture: Windows x64\n' \
+    "$BUILD_ID" > build-windows/deploy/aowis-build-info.txt
 cp "$EXE" build-windows/deploy/
+x86_64-w64-mingw32-objcopy --strip-debug build-windows/deploy/aowis-server-gui.exe
+
+# Small independent console debugger using Windows system DLLs only.
+"$ENGINE_CC" -std=c11 -O2 -Wall -Wextra -D__USE_MINGW_ANSI_STDIO=1 \
+    -static-libgcc -o build-windows/deploy/aowis-support.exe \
+    tools/qt-windows/aowis-support.c -ldbghelp -lpsapi
+cp tools/qt-windows/aowis-support.cmd build-windows/deploy/
 # zlib, libtiff, libpng, libjpeg-turbo and zstd are built for the Windows target into C:/aowis-deps by
 # Dockerfile.qt-windows. Ship every runtime DLL from that private prefix.
 find "$WINDOWS_DEPS_BIN" \
@@ -172,6 +188,7 @@ find "$WINDOWS_DEPS_BIN" \
 DEPLOY_EXE="build-windows/deploy/aowis-server-gui.exe"
 
 windeployqt \
+  --release \
   --compiler-runtime \
   --dir build-windows/deploy \
   "$DEPLOY_EXE"

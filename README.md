@@ -159,6 +159,48 @@ The build results can be found in:
 
 These directories should also contain zip files ready for distribution.
 
+#### Windows crash reports (end-user support)
+
+Windows distributions are built with `RelWithDebInfo` (optimized with MinGW
+DWARF debug information). The normal `aowis-server-gui.exe` launch is unchanged.
+The distribution also contains `aowis-support.cmd`: double-click this file,
+use the GUI normally, and copy the CMD contents to support after a crash.
+The console remains open after the application exits. No debugger installation
+or administrator rights are required for debugging this newly launched process.
+Qt stderr logging is enabled for this session; native debugger messages are
+also forwarded. An independent Windows debugger reports second-chance
+(unhandled) exceptions, access type/address when available, and the faulting
+thread's stack with module-relative addresses. Handled exceptions are passed
+through normally. Stack unwinding is best effort, particularly after stack
+corruption or in third-party code. A process killed externally, a hang, or an
+explicit exit may only show an exit code, not an exception stack. Closing the
+support console can terminate the debugged process. Review logs for private
+information before sharing; nothing is automatically uploaded.
+
+For developers, `compile_windows.sh` retains the unstripped GUI PE in
+`build-windows-symbols/<build-id>/aowis-server-gui.exe`, outside the distribution
+ZIP and outside the directory deleted on each build. The build ID is printed
+by the support CMD and is the SHA-256 of that exact unstripped PE. Back up this
+archive for each release; do not substitute a newly compiled executable.
+The deployed executable has only its debug sections stripped. Qt/vendor DLLs
+may not have source symbols available, and optimized frames can be incomplete.
+
+To resolve an `aowis-server-gui.exe+0xRVA` frame on Linux, use the matching
+unstripped executable and MinGW binutils (`binutils-mingw-w64-x86-64` on Debian):
+
+```bash
+BUILD_ID=replace_with_reported_build_id
+EXE="build-windows-symbols/$BUILD_ID/aowis-server-gui.exe"
+# Find the preferred PE ImageBase (not the ASLR runtime load address).
+x86_64-w64-mingw32-objdump -p "$EXE" | grep ImageBase
+# Example only: ImageBase 0x140000000 and reported RVA 0x123456.
+x86_64-w64-mingw32-addr2line -e "$EXE" -a -f -C -i 0x140123456
+```
+
+Use the actual image base plus the reported RVA. Caller return addresses may
+need subtracting one byte for the calling instruction. Symbols are not a full
+memory dump; local values and other threads are not captured by this launcher.
+
 ### WebAssembly
 
 While [AOWIS-SERVER-GUI](https://github.com/aowis-org/AOWIS-SERVER-GUI) can be built for WebAssembly, this standalone version cannot, because most of the bundled server components have dependencies and requirements that are not compatible with WebAssembly. For example, the tile server caches map tiles to the filesystem to reduce internet traffic, which is important for AOWIS deployments in regions with limited or expensive internet connectivity.

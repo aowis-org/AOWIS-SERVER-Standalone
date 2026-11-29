@@ -29,6 +29,17 @@ docker run --rm \
     "$WINDOWS_IMAGE" \
     /bin/bash "/project/$SCRIPT_REL"
 
+# Keep symbols for every distributed build; build-windows itself is recreated
+# by the container on each invocation. Do not include the private archive in
+# the user-facing distribution ZIP.
+EXE="$PROJECT_ROOT/build-windows/AOWIS-SERVER-GUI/aowis-server-gui.exe"
+BUILD_ID="$(sha256sum "$EXE" | cut -d ' ' -f 1)"
+SYMBOL_DIR="$PROJECT_ROOT/build-windows-symbols/$BUILD_ID"
+mkdir -p "$SYMBOL_DIR"
+cp "$EXE" "$SYMBOL_DIR/aowis-server-gui.exe"
+cp "$PROJECT_ROOT/build-windows/deploy/aowis-build-info.txt" "$SYMBOL_DIR/"
+echo "Matching debug symbols: $SYMBOL_DIR"
+
 echo "=== Creating cleaned up Windows distribution directory build-windows-dist ==="
 DIST_NAME="aowis-controller-windows-x64"
 DIST_ROOT="$PROJECT_ROOT/build-windows-dist"
