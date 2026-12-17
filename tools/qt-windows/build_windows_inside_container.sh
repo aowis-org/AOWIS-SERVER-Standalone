@@ -50,7 +50,7 @@ if [ -z "$TIFF_DLL" ]; then
 fi
 # Embedded WireGuard engine: cross-built with Linux Go before CMake (Go is
 # not run under Wine) and linked by the GUI as a prebuilt C archive.
-NETWORK_DIR="AOWIS-SERVER-GUI/external/AOWIS-NETWORK"
+NETWORK_DIR="AOWIS-GUI/external/AOWIS-NETWORK"
 ENGINE_DIR="build-windows/aowis-wireguard"
 ENGINE_CC="x86_64-w64-mingw32-gcc-posix"
 if ! command -v go >/dev/null 2>&1 || ! command -v "$ENGINE_CC" >/dev/null 2>&1; then
@@ -144,7 +144,7 @@ if ! run_gui_build "$WINDOWS_BUILD_JOBS" "no"; then
 fi
 
 mkdir -p build-windows/deploy
-EXE="build-windows/AOWIS-SERVER-GUI/aowis-server-gui.exe"
+EXE="build-windows/AOWIS-GUI/aowis-server-gui.exe"
 if [ ! -f "$EXE" ]; then
     echo "ERROR: Expected executable not found:"
     echo "$EXE"

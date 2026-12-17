@@ -3,10 +3,10 @@ set -euo pipefail
 
 echo "=== Starting Windows build using Docker ==="
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Ensure the nested MAP dependency is pinned and initialized before Docker
-# mounts the Standalone checkout. No Git operation on an already-populated tree.
-if [[ ! -f "$PROJECT_ROOT/AOWIS-SERVER-MAP/external/AOWIS-CONFIG/CMakeLists.txt" ]]; then
-    "$PROJECT_ROOT/tools/init_map_config_submodule.sh"
+# Use the same single GUI-owned CONFIG checkout as Linux/macOS. Initialize
+# it before Docker mounts the workspace; do not initialize MAP's second copy.
+if [[ ! -f "$PROJECT_ROOT/AOWIS-GUI/external/AOWIS-CONFIG/CMakeLists.txt" ]]; then
+    (cd "$PROJECT_ROOT/AOWIS-GUI" && bash ./git_submodule_init.sh --config)
 fi
 
 SCRIPT_REL="tools/qt-windows/build_windows_inside_container.sh"
@@ -32,7 +32,7 @@ docker run --rm \
 # Keep symbols for every distributed build; build-windows itself is recreated
 # by the container on each invocation. Do not include the private archive in
 # the user-facing distribution ZIP.
-EXE="$PROJECT_ROOT/build-windows/AOWIS-SERVER-GUI/aowis-server-gui.exe"
+EXE="$PROJECT_ROOT/build-windows/AOWIS-GUI/aowis-server-gui.exe"
 BUILD_ID="$(sha256sum "$EXE" | cut -d ' ' -f 1)"
 SYMBOL_DIR="$PROJECT_ROOT/build-windows-symbols/$BUILD_ID"
 mkdir -p "$SYMBOL_DIR"

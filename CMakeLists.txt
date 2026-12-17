@@ -24,7 +24,7 @@ option(AOWIS_STANDALONE_WITH_DVMDB
 # checkout before MAP so MAP can reuse aowis::config without compiling its
 # separate nested CONFIG checkout. GUI also reuses the already-created target.
 set(_aowis_gui_config_source
-    "${CMAKE_CURRENT_SOURCE_DIR}/AOWIS-SERVER-GUI/external/AOWIS-CONFIG")
+    "${CMAKE_CURRENT_SOURCE_DIR}/AOWIS-GUI/external/AOWIS-CONFIG")
 if(NOT EXISTS "${_aowis_gui_config_source}/CMakeLists.txt")
     message(FATAL_ERROR
         "GUI's pinned AOWIS-CONFIG checkout is missing. Run "
@@ -38,12 +38,30 @@ endif()
 
 add_subdirectory(AOWIS-SERVER-MAP)
 
-# GUI owns the *only* Model CMake target. DVMDB must be added afterwards:
-# its CMakeLists.txt reuses AOWIS::Model if it already exists.
-add_subdirectory(AOWIS-SERVER-GUI)
-if(NOT TARGET AOWIS::Model OR NOT TARGET AOWIS::ServerModel)
-    message(FATAL_ERROR "GUI did not provide the shared AOWIS Model target")
+# GUI owns the *only* MODEL CMake target. DVMDB and the GUI's embedded
+# EPANET reuse AOWIS::Model rather than building their standalone copies.
+set(_aowis_gui_model_source
+    "${CMAKE_CURRENT_SOURCE_DIR}/AOWIS-GUI/external/AOWIS-MODEL")
+if(NOT EXISTS "${_aowis_gui_model_source}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "GUI's pinned AOWIS-MODEL checkout is missing. Run "
+        "./git_submodule_init.sh (or ./git_submodule_update.sh).")
 endif()
+add_subdirectory(AOWIS-GUI)
+if(NOT TARGET AOWIS::Model)
+    message(FATAL_ERROR "GUI did not provide the shared AOWIS::Model target")
+endif()
+get_target_property(_aowis_model_target AOWIS::Model ALIASED_TARGET)
+if(NOT _aowis_model_target)
+    set(_aowis_model_target AOWIS::Model)
+endif()
+get_target_property(_aowis_model_owner ${_aowis_model_target} SOURCE_DIR)
+if(NOT _aowis_model_owner STREQUAL _aowis_gui_model_source)
+    message(FATAL_ERROR
+        "Standalone must use GUI's pinned AOWIS-MODEL, got ${_aowis_model_owner}")
+endif()
+unset(_aowis_model_target)
+unset(_aowis_model_owner)
 
 target_compile_definitions(aowis-server-gui PRIVATE AOWIS_STANDALONE)
 target_link_libraries(aowis-server-gui PRIVATE aowis-server-map-core)
@@ -68,7 +86,7 @@ if(AOWIS_STANDALONE_WITH_DVMDB)
     # A schema mismatch will fail configuration rather than silently mixing
     # two different Model revisions.
     set(AOWIS_DVMDB_MODEL_SOURCE_DIR
-        "${CMAKE_CURRENT_SOURCE_DIR}/AOWIS-SERVER-GUI/external/AOWIS-SERVER-MODEL"
+        "${_aowis_gui_model_source}"
         CACHE PATH "Shared GUI Model source for DVMDB codec" FORCE)
     set(AOWIS_DVMDB_WITH_MODEL_CODEC ON CACHE BOOL
         "Build DVMDB's canonical Model codec" FORCE)
@@ -92,7 +110,7 @@ if(AOWIS_STANDALONE_WITH_DVMDB)
     # The in-process HTTP adapter shares the same native Model and DVMDB
     # service, so Standalone needs no separately started database daemon.
     target_sources(aowis-server-gui PRIVATE
-        AOWIS-SERVER-GUI/src/projects/embedded_dvmdb_host.cpp)
+        AOWIS-GUI/src/projects/embedded_dvmdb_host.cpp)
     target_link_libraries(aowis-server-gui PRIVATE
         AOWIS::DvmdbProjectService
         AOWIS::DvmdbHydraulic
@@ -104,9 +122,9 @@ if(AOWIS_STANDALONE_WITH_DVMDB)
         find_package(Qt6 REQUIRED COMPONENTS Core)
         add_executable(aowis-standalone-embedded-dvmdb-tests
             tests/embedded_dvmdb_host_tests.cpp
-            AOWIS-SERVER-GUI/src/projects/embedded_dvmdb_host.cpp)
+            AOWIS-GUI/src/projects/embedded_dvmdb_host.cpp)
         target_include_directories(aowis-standalone-embedded-dvmdb-tests PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/AOWIS-SERVER-GUI/src")
+            "${CMAKE_CURRENT_SOURCE_DIR}/AOWIS-GUI/src")
         target_compile_definitions(aowis-standalone-embedded-dvmdb-tests PRIVATE
             AOWIS_STANDALONE_DVMDB_ENABLED)
         target_link_libraries(aowis-standalone-embedded-dvmdb-tests PRIVATE
@@ -120,6 +138,7 @@ if(AOWIS_STANDALONE_WITH_DVMDB)
 else()
     message(STATUS "Standalone DVMDB disabled by configuration")
 endif()
+unset(_aowis_gui_model_source)
 
 # Exercise the real embedded MAP library end-to-end: discover an inherited
 # layer from authenticated peers, honor its route, persist its raster tiles,

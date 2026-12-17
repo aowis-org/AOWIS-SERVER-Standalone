@@ -4,7 +4,7 @@ Meta-repository for building a standalone version of the AOWIS Controller.
 
 The bundled server components are:
 
-* [AOWIS-SERVER-GUI](https://github.com/aowis-org/AOWIS-SERVER-GUI) (the Controller)
+* [AOWIS-GUI](https://github.com/aowis-org/AOWIS-GUI) (the Controller)
 * [AOWIS-SERVER-MAP](https://github.com/aowis-org/AOWIS-SERVER-MAP) (the Caching Map Tile Server)
 * [AOWIS-SERVER-DVMDB](https://github.com/aowis-org/AOWIS-SERVER-DVMDB) (embedded native project and hydraulic storage)
 
@@ -15,22 +15,23 @@ Make sure you have checked out the Git submodules by running either:
 * `./git_submodule_init.sh` to initialize the committed submodule versions and their required dependencies.
 * `./git_submodule_update.sh` to update the Standalone components and initialize their required dependencies.
 
-Both scripts initialize MAP's nested `external/AOWIS-CONFIG` at the exact
-revision committed in AOWIS-SERVER-MAP, without updating CONFIG to a floating
-branch. Build scripts also initialize it if the checkout is missing. If MAP
-has a `.gitmodules` entry without a committed CONFIG gitlink, fix and commit
-the MAP repository first; Standalone cannot supply that missing pin.
+Both scripts initialize the GUI's pinned dependencies, including
+`AOWIS-GUI/external/AOWIS-CONFIG`. GUI and embedded MAP share this CONFIG
+target; Standalone does not initialize MAP's separate CONFIG checkout.
+Linux, macOS and Windows build scripts can initialize GUI's CONFIG pin
+if needed.
 
 ### One shared Model build
 
-The GUI is configured before DVMDB. It owns the only `AOWIS::Model` /
-`AOWIS::ServerModel` target, located at
-`AOWIS-SERVER-GUI/external/AOWIS-SERVER-MODEL`. DVMDB's
-`AOWIS_DVMDB_MODEL_SOURCE_DIR` points to this same Model checkout. Its
-nested `external/AOWIS-SERVER-MODEL` submodule is **not initialized** by
-Standalone, so Model is neither checked out nor compiled twice. If DVMDB's
-canonical codec doesn't match the pinned GUI Model version, CMake stops with
-an explicit schema error; update the matching submodule revisions together.
+The GUI is configured before DVMDB. It owns the only compiled
+`AOWIS::Model` target, located at `AOWIS-GUI/external/AOWIS-MODEL`.
+The GUI's embedded EPANET reuses that target, as does embedded DVMDB.
+DVMDB's `AOWIS_DVMDB_MODEL_SOURCE_DIR` is forced to this same source tree.
+Standalone deliberately does not initialize DVMDB's separate nested MODEL
+checkout. Other component-local MODEL pins may exist for independent builds,
+but they are not compiled into Standalone. If DVMDB's canonical codec does
+not match GUI's pinned MODEL version, CMake stops with an explicit schema
+error; update the matching submodule revisions together.
 
 DVMDB's native ProjectService, hydraulic codec and bounded HTTP routes are
 linked directly into the Standalone GUI. Standalone starts **no external DVMDB
@@ -203,5 +204,5 @@ memory dump; local values and other threads are not captured by this launcher.
 
 ### WebAssembly
 
-While [AOWIS-SERVER-GUI](https://github.com/aowis-org/AOWIS-SERVER-GUI) can be built for WebAssembly, this standalone version cannot, because most of the bundled server components have dependencies and requirements that are not compatible with WebAssembly. For example, the tile server caches map tiles to the filesystem to reduce internet traffic, which is important for AOWIS deployments in regions with limited or expensive internet connectivity.
+While [AOWIS-GUI](https://github.com/aowis-org/AOWIS-GUI) can be built for WebAssembly, this standalone version cannot, because most of the bundled server components have dependencies and requirements that are not compatible with WebAssembly. For example, the tile server caches map tiles to the filesystem to reduce internet traffic, which is important for AOWIS deployments in regions with limited or expensive internet connectivity.
 If you want to use the GUI in the browser, you need to set up and use the full server infrastructure instead.

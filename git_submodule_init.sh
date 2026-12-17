@@ -3,6 +3,17 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
+# A renamed .gitmodules entry alone does not move a Git index gitlink.
+# Refuse an incomplete migration instead of keeping both GUI submodules.
+if [[ "$(git ls-files --stage -- AOWIS-SERVER-GUI)" == '160000 '* ]]; then
+    printf 'Obsolete GUI gitlink still present. Migrate it to AOWIS-GUI before continuing.\n' >&2
+    exit 1
+fi
+if [[ "$(git ls-files --stage -- AOWIS-GUI)" != '160000 '* ]]; then
+    printf 'Missing AOWIS-GUI gitlink. Register it with git submodule add -b main https://github.com/aowis-org/AOWIS-GUI.git AOWIS-GUI\n' >&2
+    exit 1
+fi
+
 dvmdb_path='AOWIS-SERVER-DVMDB'
 dvmdb_url='https://github.com/aowis-org/AOWIS-SERVER-DVMDB.git'
 
@@ -20,14 +31,14 @@ if [[ "$(git ls-files --stage -- "$dvmdb_path")" != '160000 '* ]]; then
     printf '  git commit -m "Add DVMDB submodule"\n\n'
 fi
 
-git submodule sync -- AOWIS-SERVER-GUI AOWIS-SERVER-MAP "$dvmdb_path"
+git submodule sync -- AOWIS-GUI AOWIS-SERVER-MAP "$dvmdb_path"
 # NOT --recursive: DVMDB's nested Model is intentionally unused.
-git submodule update --init --jobs 8 -- AOWIS-SERVER-GUI AOWIS-SERVER-MAP "$dvmdb_path"
+git submodule update --init --jobs 8 -- AOWIS-GUI AOWIS-SERVER-MAP "$dvmdb_path"
 
 # GUI is the only owner of the Model checkout. Its script also initializes
 # its pinned EPANET, GeographicLib and bgfx dependencies.
 (
-    cd AOWIS-SERVER-GUI
+    cd AOWIS-GUI
     ./git_submodule_init.sh
 )
 

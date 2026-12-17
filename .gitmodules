@@ -7,3 +7,7 @@
 [submodule "AOWIS-SERVER-DVMDB"]
 	path = AOWIS-SERVER-DVMDB
 	url = https://github.com/aowis-org/AOWIS-SERVER-DVMDB.git
+[submodule "AOWIS-GUI"]
+	path = AOWIS-GUI
+	url = https://github.com/aowis-org/AOWIS-GUI.git
+	branch = main

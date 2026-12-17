@@ -39,7 +39,7 @@ esac
 
 # Use the same pinned linker selection and CTest preflight as AOWIS-GUI,
 # rather than maintaining duplicate implementations in the meta-repository.
-GUI_TOOLS="${PROJECT_DIR}/AOWIS-SERVER-GUI/tools"
+GUI_TOOLS="${PROJECT_DIR}/AOWIS-GUI/tools"
 if [[ ! -f "${GUI_TOOLS}/linux_linker.sh" ||
       ! -f "${GUI_TOOLS}/ctest_preflight.py" ]]; then
     printf 'ERROR: GUI test tooling is missing; initialize the GUI submodule first.\n' >&2
@@ -50,8 +50,8 @@ LINKER_FLAGS="$(aowis_linux_executable_linker_flags)"
 
 # Match compile_linux.sh: Standalone must share GUI's pinned CONFIG checkout,
 # never silently initialize or build MAP's second CONFIG copy.
-if [[ ! -f "${PROJECT_DIR}/AOWIS-SERVER-GUI/external/AOWIS-CONFIG/CMakeLists.txt" ]]; then
-    (cd -- "${PROJECT_DIR}/AOWIS-SERVER-GUI" && bash ./git_submodule_init.sh --config)
+if [[ ! -f "${PROJECT_DIR}/AOWIS-GUI/external/AOWIS-CONFIG/CMakeLists.txt" ]]; then
+    (cd -- "${PROJECT_DIR}/AOWIS-GUI" && bash ./git_submodule_init.sh --config)
 fi
 
 run_suite() {
