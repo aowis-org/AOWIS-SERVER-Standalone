@@ -177,6 +177,23 @@ The build results can be found in:
 
 These directories should also contain zip files ready for distribution.
 
+Windows uses incremental Ninja builds by default:
+
+```bash
+./compile_windows.sh          # reuse existing object files
+./compile_windows.sh --clean  # rebuild from scratch
+```
+
+The first run with this tooling resets an unstamped legacy build tree once.
+Afterwards the CMake cache and objects are retained unless the actual Docker
+image ID/Wine toolchain path changes, CMake/Ninja metadata is missing, or
+`--clean` is requested. Failed compilation can resume; unchanged WireGuard
+archives retain their timestamps. Deployment files and the distribution ZIP
+are still regenerated after each successful build. Debug symbol archives are
+retained independently. Docker rejects parallel build containers for the same
+checkout. Test the build-script lifecycle without Docker or Qt using
+`bash tests/windows_incremental_build_test.sh`.
+
 #### Windows crash reports (end-user support)
 
 Windows distributions are built with `RelWithDebInfo` (optimized with MinGW
@@ -197,7 +214,7 @@ information before sharing; nothing is automatically uploaded.
 
 For developers, `compile_windows.sh` retains the unstripped GUI PE in
 `build-windows-symbols/<build-id>/aowis-server-gui.exe`, outside the distribution
-ZIP and outside the directory deleted on each build. The build ID is printed
+ZIP and outside the build tree reset on clean builds. The build ID is printed
 by the support CMD and is the SHA-256 of that exact unstripped PE. Back up this
 archive for each release; do not substitute a newly compiled executable.
 The deployed executable has only its debug sections stripped. Qt/vendor DLLs

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 WINDOWS_DEPS_PREFIX="C:/aowis-deps"
-WINDOWS_DEPS_ROOT="/home/user/.wine/drive_c/aowis-deps"
+WINDOWS_DRIVE_C="${WINEPREFIX:-/home/user/.wine}/drive_c"
+WINDOWS_DEPS_ROOT="$WINDOWS_DRIVE_C/aowis-deps"
 WINDOWS_DEPS_BIN="$WINDOWS_DEPS_ROOT/bin"
 WINDOWS_DEPS_INCLUDE="$WINDOWS_DEPS_ROOT/include"
 MAX_DEFAULT_WINDOWS_BUILD_JOBS=8
@@ -10,10 +11,20 @@ WINE_RETRY_BUILD_JOBS=2
 
 echo "=== Building AOWIS for Windows x64 using Qt/MinGW ==="
 
-cd /project
+if (( $# > 1 )) || [[ "${1:-}" != "" && "${1:-}" != "--clean" ]]; then
+    echo "Usage: $0 [--clean]" >&2
+    exit 2
+fi
+: "${AOWIS_WINDOWS_TOOLCHAIN_ID:?Run ./compile_windows.sh to identify the Docker toolchain image.}"
 
-rm -rf build-windows
-mkdir -p build-windows
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+cd "$PROJECT_ROOT"
+BUILD_DIR="$PROJECT_ROOT/build-windows"
+if [ -L "$BUILD_DIR" ]; then
+    echo "Refusing to use a symlinked Windows build directory: $BUILD_DIR" >&2
+    exit 1
+fi
+
 if [ ! -f "$WINDOWS_DEPS_INCLUDE/tiffio.h" ]; then
     echo "ERROR: Windows libtiff headers are missing from the Docker image:"
     echo "$WINDOWS_DEPS_INCLUDE/tiffio.h"
@@ -23,7 +34,7 @@ if [ ! -f "$WINDOWS_DEPS_INCLUDE/tiffio.h" ]; then
     exit 1
 fi
 WINDOWS_PYTHON="C:/aowis-python/python.exe"
-if [ ! -f /home/user/.wine/drive_c/aowis-python/python.exe ]; then
+if [ ! -f "$WINDOWS_DRIVE_C/aowis-python/python.exe" ]; then
     echo "ERROR: Windows Python is missing from the Docker image."
     echo
     echo "Rebuild the Windows build image from the repository root:"
@@ -65,8 +76,51 @@ if [ ! -f "$NETWORK_DIR/tools/build_wireguard_engine.sh" ]; then
     echo "Run ./git_submodule_update.sh"
     exit 1
 fi
+# A legacy (unstamped) tree is reset once. A toolchain image change or
+# missing Ninja/CMake metadata also invalidates the generated build tree.
+TOOLCHAIN_STAMP="$BUILD_DIR/.aowis-windows-toolchain"
+TOOLCHAIN_KEY=$(printf '%s\n' "$AOWIS_WINDOWS_TOOLCHAIN_ID" "$WINDOWS_DRIVE_C")
+if [ "${1:-}" = "--clean" ]; then
+    RESET_REASON="explicit --clean"
+elif [ ! -f "$TOOLCHAIN_STAMP" ] || [ "$(cat "$TOOLCHAIN_STAMP")" != "$TOOLCHAIN_KEY" ]; then
+    RESET_REASON="new or changed toolchain"
+elif [ ! -f "$BUILD_DIR/CMakeCache.txt" ] || [ ! -f "$BUILD_DIR/build.ninja" ]; then
+    RESET_REASON="missing CMake/Ninja metadata"
+else
+    RESET_REASON=""
+fi
+if [ -n "$RESET_REASON" ]; then
+    echo "=== Resetting Windows build tree: $RESET_REASON ==="
+    rm -rf -- "$BUILD_DIR"
+    mkdir -p "$BUILD_DIR"
+else
+    echo "=== Reusing existing Windows build tree (incremental build) ==="
+fi
+
+# Go's build cache already avoids redundant compilation, but the engine
+# script replaces its output each time. Stage it outside the live dependency
+# path and keep the old archive/header if they are byte-for-byte identical,
+# so Ninja does not relink the GUI solely due to a changed timestamp.
+mkdir -p "$ENGINE_DIR"
+ENGINE_STAGE=$(mktemp -d "$BUILD_DIR/.wireguard-stage.XXXXXX")
+trap 'rm -rf -- "$ENGINE_STAGE"' EXIT
 GOOS=windows GOARCH=amd64 CC="$ENGINE_CC" \
-    bash "$NETWORK_DIR/tools/build_wireguard_engine.sh" "$ENGINE_DIR"
+    bash "$NETWORK_DIR/tools/build_wireguard_engine.sh" "$ENGINE_STAGE"
+if [ ! -s "$ENGINE_STAGE/libaowis_wireguard.a" ]; then
+    echo "ERROR: WireGuard engine archive not produced." >&2
+    exit 1
+fi
+for name in libaowis_wireguard.a libaowis_wireguard.h; do
+    if [ -f "$ENGINE_STAGE/$name" ]; then
+        if [ -f "$ENGINE_DIR/$name" ] && cmp -s "$ENGINE_STAGE/$name" "$ENGINE_DIR/$name"; then
+            echo "Unchanged WireGuard output: $name"
+        else
+            mv -f -- "$ENGINE_STAGE/$name" "$ENGINE_DIR/$name"
+        fi
+    fi
+done
+rm -rf -- "$ENGINE_STAGE"
+trap - EXIT
 ENGINE_ARCHIVE="$(winepath -w "$PWD/$ENGINE_DIR/libaowis_wireguard.a" 2>/dev/null | tr '\\' '/')"
 if [ -z "$ENGINE_ARCHIVE" ]; then
     echo "ERROR: cannot map $ENGINE_DIR/libaowis_wireguard.a to a Wine path."
@@ -99,6 +153,9 @@ qt-cmake . \
   -DAOWIS_NETWORK_WIREGUARD_ARCHIVE:FILEPATH="$ENGINE_ARCHIVE" \
   -DPython3_EXECUTABLE:FILEPATH="$WINDOWS_PYTHON" \
   -DBUILD_TESTING=OFF
+# Write the stamp after configuration, not after compilation: an interrupted
+# or failed Ninja build can then be resumed without discarding its objects.
+printf '%s\n' "$TOOLCHAIN_KEY" > "$TOOLCHAIN_STAMP"
 BUILD_LOG="build-windows/aowis-windows-build.log"
 
 run_gui_build()
@@ -143,7 +200,6 @@ if ! run_gui_build "$WINDOWS_BUILD_JOBS" "no"; then
     fi
 fi
 
-mkdir -p build-windows/deploy
 EXE="build-windows/AOWIS-GUI/aowis-server-gui.exe"
 if [ ! -f "$EXE" ]; then
     echo "ERROR: Expected executable not found:"
@@ -166,6 +222,10 @@ if ! x86_64-w64-mingw32-objdump -h "$EXE" | awk '$2 == ".debug_info" { found=1 }
     echo "ERROR: GUI executable has no DWARF .debug_info section." >&2
     exit 1
 fi
+# Deployment is generated output, not a compiler cache. Recreate it after
+# a successful build so DLLs/plugins removed by a newer build cannot linger.
+rm -rf -- build-windows/deploy
+mkdir -p build-windows/deploy
 BUILD_ID="$(sha256sum "$EXE" | cut -d ' ' -f 1)"
 printf 'AOWIS build ID (unstripped EXE SHA-256): %s\nConfiguration: RelWithDebInfo\nArchitecture: Windows x64\n' \
     "$BUILD_ID" > build-windows/deploy/aowis-build-info.txt
@@ -195,13 +255,13 @@ windeployqt \
 # EPANET-MSX uses OpenMP when available. MinGW's OpenMP runtime is not
 # reliably included by windeployqt, so deploy libgomp explicitly.
 if [ ! -f build-windows/deploy/libgomp-1.dll ]; then
-    LIBGOMP_DLL="$(find /home/user/.wine/drive_c/Qt/Tools \
+    LIBGOMP_DLL="$(find "$WINDOWS_DRIVE_C/Qt/Tools" \
         -type f \
         -iname 'libgomp-1.dll' \
         -print -quit)"
     if [ -z "$LIBGOMP_DLL" ] || [ ! -f "$LIBGOMP_DLL" ]; then
         echo "ERROR: libgomp-1.dll is required by the Windows build but was not found."
-        echo "Searched below: /home/user/.wine/drive_c/Qt/Tools"
+        echo "Searched below: $WINDOWS_DRIVE_C/Qt/Tools"
         exit 1
     fi
 
