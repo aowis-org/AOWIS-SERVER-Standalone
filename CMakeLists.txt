@@ -156,25 +156,58 @@ if(BUILD_TESTING)
         LABELS "aowis;standalone;map;cascading" TIMEOUT 30)
 endif()
 
-# Build/link every Standalone-relevant test before CTest runs. GUI's aowis-tests
-# target includes its complete executable and test suite (including the
-# Standalone MAP provider bridge); MAP's aggregate covers the embedded map
-# library tests. DVMDB's independent daemon tests stay in its own repository.
+# Register the focused integration build and its exact CTest selection
+# together. Component test targets remain available but are not dependencies
+# of this target. The optional WireGuard integration is created by the GUI
+# only on configurations that can build its real-peer fixture.
 if(BUILD_TESTING)
+    if(NOT TARGET aowis-standalone-map-provider-bridge-tests)
+        message(FATAL_ERROR
+            "Standalone requires the GUI/MAP provider bridge test target")
+    endif()
+
+    set(_aowis_standalone_integration_targets
+        aowis-standalone-map-provider-bridge-tests
+        aowis-standalone-map-inherited-tile-runtime-tests)
+    set(_aowis_standalone_integration_cases
+        aowis-standalone-map-provider-bridge
+        aowis-standalone-map-inherited-tile-runtime)
+
+    if(AOWIS_STANDALONE_WITH_DVMDB)
+        list(APPEND _aowis_standalone_integration_targets
+            aowis-standalone-embedded-dvmdb-tests)
+        list(APPEND _aowis_standalone_integration_cases
+            aowis-standalone-embedded-dvmdb)
+    endif()
+    if(TARGET aowis-map-upstream-wireguard-integration-tests)
+        list(APPEND _aowis_standalone_integration_targets
+            aowis-map-upstream-wireguard-integration-tests)
+        list(APPEND _aowis_standalone_integration_cases
+            aowis-map-upstream-wireguard-integration)
+    endif()
+
+    add_custom_target(aowis-standalone-integration-tests)
+    add_dependencies(aowis-standalone-integration-tests
+        ${_aowis_standalone_integration_targets})
+    string(REPLACE ";" "\n" _aowis_standalone_integration_manifest
+        "${_aowis_standalone_integration_cases}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/aowis-standalone-integration-tests.txt"
+        "${_aowis_standalone_integration_manifest}\n")
+    unset(_aowis_standalone_integration_targets)
+    unset(_aowis_standalone_integration_cases)
+    unset(_aowis_standalone_integration_manifest)
+
+    # Preserve the full suite for release validation. GUI's aowis-tests
+    # aggregate includes the application and its GUI/Render test binaries;
+    # MAP's aggregate covers the embedded map-library tests. DVMDB daemon
+    # and MAP REST-server tests stay in their own repositories.
     if(NOT TARGET aowis-tests OR NOT TARGET aowis-server-map-tests)
         message(FATAL_ERROR
             "Standalone needs GUI and MAP test aggregate targets when BUILD_TESTING=ON")
     endif()
     add_custom_target(aowis-standalone-tests)
     add_dependencies(aowis-standalone-tests
+        aowis-standalone-integration-tests
         aowis-tests
-        aowis-server-map-tests
-        aowis-standalone-map-inherited-tile-runtime-tests)
-    if(AOWIS_STANDALONE_WITH_DVMDB)
-        if(NOT TARGET aowis-standalone-embedded-dvmdb-tests)
-            message(FATAL_ERROR "Standalone embedded DVMDB test target is missing")
-        endif()
-        add_dependencies(aowis-standalone-tests
-            aowis-standalone-embedded-dvmdb-tests)
-    endif()
+        aowis-server-map-tests)
 endif()

@@ -85,22 +85,39 @@ Ninja and Python 3. DVMDB is enabled by default on every platform; pass
 
 ### Linux test suite
 
-Run `./compile_linux_tests.sh` to configure, build and test Standalone using
-`build-linux-tests/` (separate from the normal `build-linux/` executable build).
-The script also supports `--debug`, `--release`, and `--both`, using separate
-build directories for each explicit configuration.
+The default test run builds and executes only the integration tests specific
+to the Standalone application:
 
-Unlike `./compile_linux.sh`, which builds and launches only the GUI executable,
-the test script builds the **full Standalone GUI** and all GUI, MAP-library and
-Standalone-specific test binaries before invoking CTest. It uses GUI's CTest
-preflight to reject missing executables instead of accidentally running stale
-tests. Any failed configuration, build, or test produces a nonzero exit status.
+```sh
+./compile_linux_tests.sh
+```
 
-The inherited suite includes GUI/Render tests, MAP's embedded-library tests,
-the `aowis-standalone-map-provider-bridge` test, and (when embedded DVMDB is
-enabled) `aowis-standalone-embedded-dvmdb`. Standalone intentionally builds
-neither the standalone MAP REST daemon nor DVMDB's separate daemon suite; run
-those repositories' own `compile_linux_tests.sh` to validate those components.
+These cover the GUI/MAP provider bridge, inherited MAP tile runtime, embedded
+DVMDB host (when enabled), and MAP upstream WireGuard integration (when the
+GUI creates that target). CMake verifies the shared MODEL and CONFIG target
+ownership at configuration time. Only these test executables and their
+transitive libraries are built, not all the individual component tests or
+the GUI application. Build and launch the application with `./compile_linux.sh`.
+
+For full combined validation, including the GUI executable and GUI/Render
+and MAP-library test suites:
+
+```sh
+./compile_linux_tests.sh --full
+```
+
+Both modes use `build-linux-tests/` (separate from the normal application
+build). They also accept `--debug`, `--release` and `--both`, using separate
+directories per explicit configuration, for example
+`./compile_linux_tests.sh --full --both`. Switching between focused and full
+runs reuses the already built targets in the selected directory.
+
+The focused runner checks exactly the CMake-generated test manifest and
+requires every selected executable to be available before running any test.
+The full runner retains GUI's AOWIS-labelled CTest preflight. Any failed
+configuration, build, missing test or failing test produces a nonzero exit
+status. Standalone still does not build the independent MAP REST daemon or
+DVMDB daemon test suites; run each component's own test script separately.
 
 Standalone also registers `aowis-standalone-map-inherited-tile-runtime`. It uses
 local authenticated HTTP MAP peers to verify a selected inherited provider,

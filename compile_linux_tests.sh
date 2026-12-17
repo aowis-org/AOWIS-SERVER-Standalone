@@ -5,16 +5,18 @@ PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 
 usage() {
     cat <<'USAGE'
-Usage: ./compile_linux_tests.sh [--debug | --release | --both]
+Usage: ./compile_linux_tests.sh [--full] [--debug | --release | --both]
 
-  (no option)  Build and test in build-linux-tests (existing build type).
+  (no option)  Build/run only Standalone integration tests in build-linux-tests.
+  --full       Build/run the complete combined AOWIS suite (including the GUI).
   --debug      Use the independent build-linux-tests-debug directory.
   --release    Use the independent build-linux-tests-release directory.
   --both       Build and test Debug and Release; fail if either fails.
 
-Builds the complete Standalone GUI, GUI/Render test executables, MAP library
-suite, and the embedded-DVMDB Standalone smoke test (when DVMDB is enabled).
-Runs the AOWIS-labelled CTest suite only after every test target has built.
+The focused suite tests embedded MAP/DVMDB and Standalone-only GUI bridges.
+It builds their transitive libraries, not the unrelated component test
+executables or the GUI application. Use ./compile_linux.sh for the application.
+Both modes reuse the same build directory for the chosen configuration.
 The DVMDB daemon suite and MAP REST-server tests remain in their own repos.
 
 Environment:
@@ -22,20 +24,29 @@ Environment:
 USAGE
 }
 
-case "${1:-}" in
-    ''|--debug|--release|--both)
-        if [[ $# -gt 1 ]]; then usage >&2; exit 2; fi
-        ;;
-    --help|-h)
-        if [[ $# -ne 1 ]]; then usage >&2; exit 2; fi
-        usage
-        exit 0
-        ;;
-    *)
-        usage >&2
-        exit 2
-        ;;
-esac
+scope=integration
+configuration=""
+for arg in "$@"; do
+    case "$arg" in
+        --full)
+            if [[ "$scope" == full ]]; then usage >&2; exit 2; fi
+            scope=full
+            ;;
+        --debug|--release|--both)
+            if [[ -n "$configuration" ]]; then usage >&2; exit 2; fi
+            configuration="$arg"
+            ;;
+        --help|-h)
+            if [[ $# -ne 1 ]]; then usage >&2; exit 2; fi
+            usage
+            exit 0
+            ;;
+        *)
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
 
 # Use the same pinned linker selection and CTest preflight as AOWIS-GUI,
 # rather than maintaining duplicate implementations in the meta-repository.
@@ -69,28 +80,34 @@ run_suite() {
         cmake_args+=("-DCMAKE_BUILD_TYPE=${build_type}")
     fi
 
-    printf '=== Standalone AOWIS tests: %s ===\n' "${build_type:-existing configuration}"
+    printf '=== Standalone AOWIS %s tests: %s ===\n' "$scope" "${build_type:-existing configuration}"
     if ! cmake "${cmake_args[@]}"; then
         printf 'ERROR: Standalone test configuration failed; no tests were run.\n' >&2
         return 1
     fi
 
-    # Unlike compile_linux.sh, this must link ALL test binaries and the GUI
-    # before CTest runs. Otherwise CTest can silently execute a stale binary.
-    if ! cmake --build "${build_dir}" --target aowis-standalone-tests --parallel; then
+    local build_target=aowis-standalone-integration-tests
+    if [[ "$scope" == full ]]; then
+        build_target=aowis-standalone-tests
+    fi
+
+    if ! cmake --build "${build_dir}" --target "$build_target" --parallel; then
         printf 'ERROR: Standalone or test build failed; no tests were run.\n' >&2
         return 1
     fi
 
-    if ! python3 "${GUI_TOOLS}/ctest_preflight.py" "${build_dir}"; then
-        printf 'ERROR: Test preflight failed; no tests were run.\n' >&2
-        return 1
+    if [[ "$scope" == full ]]; then
+        if ! python3 "${GUI_TOOLS}/ctest_preflight.py" "${build_dir}"; then
+            printf 'ERROR: Test preflight failed; no tests were run.\n' >&2
+            return 1
+        fi
+        ctest --test-dir "${build_dir}" --output-on-failure --no-tests=error -L '^aowis$'
+    else
+        python3 "${PROJECT_DIR}/tools/run_standalone_integration_tests.py" "${build_dir}"
     fi
-
-    ctest --test-dir "${build_dir}" --output-on-failure -L '^aowis$'
 }
 
-case "${1:-}" in
+case "$configuration" in
     '') run_suite "${PROJECT_DIR}/build-linux-tests" '' ;;
     --debug) run_suite "${PROJECT_DIR}/build-linux-tests-debug" Debug ;;
     --release) run_suite "${PROJECT_DIR}/build-linux-tests-release" Release ;;
