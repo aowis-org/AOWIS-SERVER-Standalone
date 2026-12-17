@@ -223,3 +223,10 @@ RUN set -eux; \
     printf '#include <stdio.h>\n#ifdef _UCRT\n#error UCRT runtime\n#endif\nint main(void){return puts("ok");}\n' > /tmp/crt.c; \
     x86_64-w64-mingw32-gcc-posix -c /tmp/crt.c -o /tmp/crt.o; \
     rm -f /tmp/crt.c /tmp/crt.o
+
+# AOWIS-SERVER-MAP uses the native SQLite C library (FindSQLite3), not
+# Qt's QSQLITE plugin. Append this layer after the Qt/Go installation so
+# existing toolchain images can reuse their expensive cached layers.
+COPY --chown=user:user install_sqlite3.sh /home/user/install_sqlite3.sh
+RUN bash /home/user/install_sqlite3.sh \
+    && rm -f /home/user/install_sqlite3.sh

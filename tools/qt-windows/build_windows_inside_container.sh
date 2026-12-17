@@ -50,6 +50,15 @@ if [ ! -f "$WINDOWS_DEPS_INCLUDE/png.h" ] \
     echo "  ./tools/qt-windows/docker_build.sh"
     exit 1
 fi
+# SQLite is linked directly by the MAP core. Check before resetting a
+# valid incremental build or doing an expensive Go engine build.
+if [ ! -f "$WINDOWS_DEPS_INCLUDE/sqlite3.h" ] \
+    || [ ! -f "$WINDOWS_DEPS_ROOT/lib/libsqlite3.dll.a" ] \
+    || [ ! -f "$WINDOWS_DEPS_BIN/sqlite3.dll" ]; then
+    echo "ERROR: Native Windows SQLite3 development files/runtime DLL are missing from the Docker image." >&2
+    echo "Rebuild the Windows build image: ./tools/qt-windows/docker_build.sh" >&2
+    exit 1
+fi
 TIFF_DLL="$(find "$WINDOWS_DEPS_BIN" -maxdepth 1 -type f -iname '*tiff*.dll' -print -quit)"
 if [ -z "$TIFF_DLL" ]; then
     echo "ERROR: Windows libtiff runtime DLL is missing from the Docker image:"
@@ -237,7 +246,7 @@ x86_64-w64-mingw32-objcopy --strip-debug build-windows/deploy/aowis-server-gui.e
     -static-libgcc -o build-windows/deploy/aowis-support.exe \
     tools/qt-windows/aowis-support.c -ldbghelp -lpsapi
 cp tools/qt-windows/aowis-support.cmd build-windows/deploy/
-# zlib, libtiff, libpng, libjpeg-turbo and zstd are built for the Windows target into C:/aowis-deps by
+# zlib, libtiff, libpng, libjpeg-turbo, zstd and SQLite3 are built for the Windows target into C:/aowis-deps by
 # Dockerfile.qt-windows. Ship every runtime DLL from that private prefix.
 find "$WINDOWS_DEPS_BIN" \
     -maxdepth 1 \
@@ -252,6 +261,9 @@ windeployqt \
   --compiler-runtime \
   --dir build-windows/deploy \
   "$DEPLOY_EXE"
+# Ensure the exact native SQLite DLL paired with the link-time import
+# library is shipped, even if Qt's deployment tool also provides SQLite.
+cp "$WINDOWS_DEPS_BIN/sqlite3.dll" build-windows/deploy/
 # EPANET-MSX uses OpenMP when available. MinGW's OpenMP runtime is not
 # reliably included by windeployqt, so deploy libgomp explicitly.
 if [ ! -f build-windows/deploy/libgomp-1.dll ]; then

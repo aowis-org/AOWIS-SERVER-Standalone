@@ -14,10 +14,11 @@ cp "$source_root/tools/qt-windows/"{build_windows_inside_container.sh,aowis-supp
 touch "$project/AOWIS-GUI/external/AOWIS-CONFIG/CMakeLists.txt"
 export WINEPREFIX="$fixture/wine"
 drive="$WINEPREFIX/drive_c"
-mkdir -p "$drive/aowis-deps/"{include,bin} "$drive/aowis-python" "$drive/Qt/Tools/mingw/bin"
-touch "$drive/aowis-deps/include/"{tiffio,png,turbojpeg,zstd}.h
+mkdir -p "$drive/aowis-deps/"{include,bin,lib} "$drive/aowis-python" "$drive/Qt/Tools/mingw/bin"
+touch "$drive/aowis-deps/include/"{tiffio,png,turbojpeg,zstd,sqlite3}.h
 touch "$drive/aowis-deps/bin/libtiff.dll" "$drive/aowis-python/python.exe" \
-    "$drive/Qt/Tools/mingw/bin/libgomp-1.dll"
+    "$drive/aowis-deps/lib/libsqlite3.dll.a" "$drive/Qt/Tools/mingw/bin/libgomp-1.dll"
+echo native-sqlite > "$drive/aowis-deps/bin/sqlite3.dll"
 
 export PATH="$fixture/bin:$PATH"
 export MOCK_PROJECT="$project" MOCK_IMAGE_ID=sha256:windows-image-1
@@ -111,6 +112,8 @@ set -euo pipefail
 [[ "$1" == --release && "$2" == --compiler-runtime && "$3" == --dir ]]
 mkdir -p "$4/platforms"
 touch "$4/platforms/qwindows.dll"
+# Simulate a deployment tool also copying a DLL with the same name.
+echo other-sqlite > "$4/sqlite3.dll"
 MOCK
 chmod +x "$fixture/bin/"*
 
@@ -132,6 +135,7 @@ grep -q 'Resetting Windows build tree: new or changed toolchain' "$fixture/build
 first_id=$(sha256sum "$build/AOWIS-GUI/aowis-server-gui.exe" | cut -d ' ' -f1)
 [[ "$(cat "build-windows-symbols/$first_id/aowis-server-gui.exe")" == exe-one ]]
 [[ -f "$dist/libgomp-1.dll" && -f "$dist/platforms/qwindows.dll" && -f "$dist.zip" ]]
+[[ "$(cat "$dist/sqlite3.dll")" == native-sqlite ]]
 container_name="$(cat container-name)"
 
 # Stable image and engine bytes: preserve all objects, cache and engine mtimes.
@@ -149,6 +153,16 @@ grep -q 'Reusing existing Windows build tree' "$fixture/build.log"
 [[ "$(stat -c %Y "$archive")" == "$archive_mtime" && "$(stat -c %Y "$header")" == "$header_mtime" ]]
 [[ ! -e "$dist/obsolete.dll" && ! -e "$build/deploy/obsolete.dll" ]]
 [[ "$(cat container-name)" == "$container_name" ]]
+
+# An old image without SQLite must fail before even an explicit clean
+# destroys a valid tree; the distribution from the last build survives.
+rm "$drive/aowis-deps/include/sqlite3.h"
+if bash ./compile_windows.sh --clean > "$fixture/build.log" 2>&1; then
+    echo 'Expected missing native SQLite failure' >&2; exit 1
+fi
+grep -q 'Native Windows SQLite3' "$fixture/build.log"
+[[ "$(cat "$build/CMakeFiles/gui.o")" == cached-gui && -f "$dist.zip" ]]
+touch "$drive/aowis-deps/include/sqlite3.h"
 
 # Changed engine is published while unchanged C++ objects stay cached.
 export MOCK_ENGINE=archive-two MOCK_EXE=exe-two

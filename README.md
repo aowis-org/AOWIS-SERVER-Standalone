@@ -161,6 +161,14 @@ Docker volume `aowis-windows-go-cache`. The image also carries a Windows
 Python (embeddable package) for MODEL's configure-time codec check. After pulling this change, rebuild
 the image once with `tools/qt-windows/docker_build.sh`; the Qt layers stay cached.
 
+MAP also requires native SQLite3 development files. The Windows image
+builds the pinned SQLite 3.55.0 amalgamation into `C:/aowis-deps` (headers,
+MinGW import library and `sqlite3.dll`), verifies its upstream SHA3-256
+checksum, and tests Windows CMake discovery, linking and runtime queries
+under Wine. This is separate from Qt's QSQLITE plugin. Existing images
+must be rebuilt once to add SQLite; the new layer is appended after the
+existing toolchain layers. The DLL is included in the distribution.
+
 #### Build for Windows / macOS using the prepared Docker Container
 
 After you have prepared the Docker container, run:
