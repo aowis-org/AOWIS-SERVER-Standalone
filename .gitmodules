@@ -8,3 +8,6 @@
 [submodule "AOWIS-SERVER-DVMDB"]
 	path = AOWIS-SERVER-DVMDB
 	url = https://github.com/aowis-org/AOWIS-SERVER-DVMDB.git
+[submodule "external/AOWIS-SERVER-HYDROLOGY"]
+	path = external/AOWIS-SERVER-HYDROLOGY
+	url = https://github.com/aowis-org/AOWIS-SERVER-HYDROLOGY.git
